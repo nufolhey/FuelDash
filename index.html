@@ -1,0 +1,328 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>STO Barge Operations Dashboard</title>
+    <script>
+      (() => {
+        try {
+          const saved = window.localStorage && window.localStorage.getItem("stoTheme");
+          document.documentElement.setAttribute("data-theme", saved === "light" ? "light" : "dark");
+        } catch (_error) {
+          document.documentElement.setAttribute("data-theme", "dark");
+        }
+      })();
+    </script>
+    <link rel="stylesheet" href="styles.css" />
+    <script defer src="seed-data.js"></script>
+    <script defer src="env.js"></script>
+    <script defer src="app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-logo" src="sto-energy-logo.png" alt="STO Energy" />
+        <div>
+          <h1>STO Barge Operations</h1>
+          <p>Monthly MGO / ULG planning dashboard</p>
+        </div>
+      </div>
+      <div class="top-actions">
+        <span id="connectionStatus" class="status-pill">Loading</span>
+        <button id="themeToggle" class="theme-toggle" type="button" aria-label="Switch theme">
+          <span class="theme-track" aria-hidden="true"><span></span></span>
+          <b>Dark</b>
+        </button>
+        <button id="refreshBtn" class="icon-button" title="Refresh data" aria-label="Refresh data">
+          <span aria-hidden="true">↻</span>
+        </button>
+        <button id="syncSeedBtn" class="button secondary">Seed database</button>
+      </div>
+    </header>
+
+    <main class="app-shell">
+      <aside class="filters">
+        <div class="filter-header">
+          <h2>Slicers</h2>
+          <button id="clearFiltersBtn" class="icon-button" title="Clear slicers" aria-label="Clear slicers">
+            <span aria-hidden="true">×</span>
+          </button>
+        </div>
+
+        <label class="field">
+          <span>Search</span>
+          <input id="searchFilter" type="search" placeholder="Island, group, vessel, terminal" autocomplete="off" />
+        </label>
+
+        <label class="field">
+          <span>Zone</span>
+          <select id="zoneFilter" multiple size="5"></select>
+        </label>
+
+        <div class="field vessel-filter-field">
+          <span>Vessel</span>
+          <input id="vesselFilterSearch" type="search" placeholder="Search vessels" autocomplete="off" />
+          <div class="filter-tools">
+            <button id="selectAllVesselsBtn" type="button" class="mini-button">All shown</button>
+            <button id="clearVesselsBtn" type="button" class="mini-button">Clear</button>
+            <small id="vesselFilterSummary"></small>
+          </div>
+          <div id="vesselFilterList" class="multi-check-list" role="group" aria-label="Vessel filter"></div>
+          <select id="vesselFilter" multiple size="7" hidden aria-hidden="true"></select>
+        </div>
+
+        <label class="field">
+          <span>Operating group</span>
+          <select id="operatingGroupFilter" multiple size="7"></select>
+        </label>
+
+        <label class="field">
+          <span>Atolls</span>
+          <select id="atollFilter" multiple size="7"></select>
+        </label>
+
+        <label class="field">
+          <span>Terminals</span>
+          <select id="terminalFilter" multiple size="5"></select>
+        </label>
+
+        <div class="field">
+          <span>Customer type</span>
+          <div class="check-grid">
+            <label><input type="checkbox" name="categoryFilter" value="Resort" /> Resorts</label>
+            <label><input type="checkbox" name="categoryFilter" value="STELCO" /> STELCO</label>
+            <label><input type="checkbox" name="categoryFilter" value="Terminal" /> Terminals</label>
+            <label><input type="checkbox" name="categoryFilter" value="Project" /> Projects</label>
+          </div>
+        </div>
+      </aside>
+
+      <section class="workspace">
+        <section id="kpiGrid" class="kpi-grid" aria-label="Monthly summary"></section>
+
+        <section class="map-chart-grid">
+          <article class="panel map-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Geographical Chart</h2>
+                <p id="mapSubtitle">All active deliveries</p>
+              </div>
+              <div class="map-actions">
+                <button id="mapZoomOut" class="icon-button" type="button" title="Zoom out" aria-label="Zoom out">
+                  <span aria-hidden="true">−</span>
+                </button>
+                <button id="mapZoomReset" class="icon-button" type="button" title="Reset map" aria-label="Reset map">
+                  <span aria-hidden="true">⌂</span>
+                </button>
+                <button id="mapZoomIn" class="icon-button" type="button" title="Zoom in" aria-label="Zoom in">
+                  <span aria-hidden="true">+</span>
+                </button>
+                <span id="mapCount" class="panel-chip"></span>
+              </div>
+            </div>
+            <div class="map-wrap">
+              <svg id="geoMap" role="img" aria-label="Maldives delivery map"></svg>
+              <div id="mapTooltip" class="map-tooltip" hidden></div>
+            </div>
+          </article>
+
+          <article class="panel chart-panel">
+            <div class="panel-header">
+              <div>
+                <h2>Monthly Requirement</h2>
+                <p>MGO and ULG by zone</p>
+              </div>
+            </div>
+            <div id="zoneChart" class="chart"></div>
+          </article>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header pivot-header">
+            <div>
+              <h2>Dynamic Pivots</h2>
+              <p>Filtered monthly quantity, trips, capacity, and load</p>
+            </div>
+            <div class="tab-row" role="tablist" aria-label="Pivot table views">
+              <button class="pivot-tab active" data-pivot="zone">Zone</button>
+              <button class="pivot-tab" data-pivot="atoll">Atoll</button>
+              <button class="pivot-tab" data-pivot="group">Group</button>
+              <button class="pivot-tab" data-pivot="vessel">Vessel</button>
+              <button class="pivot-tab" data-pivot="terminal">Terminal</button>
+            </div>
+          </div>
+          <div id="pivotTable" class="table-scroll"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-header">
+            <div>
+              <h2>Trips by Island</h2>
+              <p>Vessel assignment and monthly carrying requirement</p>
+            </div>
+            <span id="detailCount" class="panel-chip"></span>
+          </div>
+          <div id="detailTable" class="table-scroll detail-scroll"></div>
+        </section>
+      </section>
+
+      <aside class="editor">
+        <section class="panel editor-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Delivery Editor</h2>
+              <p>Resorts, STELCO, terminals, quantities, and vessel trips</p>
+            </div>
+            <button id="newDeliveryBtn" class="icon-button" title="New delivery" aria-label="New delivery">
+              <span aria-hidden="true">+</span>
+            </button>
+          </div>
+
+          <form id="deliveryForm" class="form-grid">
+            <input id="deliveryId" type="hidden" />
+            <label class="field span-2">
+              <span>Island</span>
+              <input id="islandName" required />
+            </label>
+            <label class="field">
+              <span>Atoll</span>
+              <input id="atollName" list="atollList" required />
+            </label>
+            <label class="field">
+              <span>Zone</span>
+              <select id="zoneInput" required></select>
+            </label>
+            <label class="field">
+              <span>Type</span>
+              <select id="categoryInput" required>
+                <option>Resort</option>
+                <option>STELCO</option>
+                <option>Terminal</option>
+                <option>Project</option>
+                <option>Other</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Status</span>
+              <select id="operatingStatusInput">
+                <option>Operating</option>
+                <option>Project</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Onboard priority</span>
+              <input id="priorityInput" type="number" min="0" max="9" step="1" />
+            </label>
+            <label class="field">
+              <span>Terminal</span>
+              <input id="terminalInput" list="terminalList" required />
+            </label>
+            <label class="field span-2">
+              <span>Customer</span>
+              <input id="customerInput" required />
+            </label>
+            <label class="field">
+              <span>Owner</span>
+              <input id="ownerInput" />
+            </label>
+            <label class="field">
+              <span>Operating group</span>
+              <input id="operatingGroupInput" list="operatingGroupList" />
+            </label>
+            <label class="field">
+              <span>Supplier</span>
+              <input id="supplierInput" />
+            </label>
+            <label class="field">
+              <span>SAP code</span>
+              <input id="sapCodeInput" />
+            </label>
+            <label class="field span-2">
+              <span>SAP customer</span>
+              <input id="sapInput" />
+            </label>
+            <label class="field">
+              <span>Vessel</span>
+              <input id="vesselInput" list="vesselList" required />
+            </label>
+            <label class="field">
+              <span>MGO / trip</span>
+              <input id="qtyTripInput" type="number" min="0" step="1" required />
+            </label>
+            <label class="field">
+              <span>MGO / month</span>
+              <input id="mgoInput" type="number" min="0" step="1" required />
+            </label>
+            <label class="field">
+              <span>ULG / month</span>
+              <input id="ulgInput" type="number" min="0" step="1" />
+            </label>
+            <label class="field">
+              <span>MGO trips</span>
+              <input id="mgoTripsInput" type="number" min="0" step="1" required />
+            </label>
+            <label class="field">
+              <span>ULG trips</span>
+              <input id="ulgTripsInput" type="number" min="0" step="1" />
+            </label>
+            <label class="field">
+              <span>Latitude</span>
+              <input id="latInput" type="number" step="0.000001" required />
+            </label>
+            <label class="field">
+              <span>Longitude</span>
+              <input id="lonInput" type="number" step="0.000001" required />
+            </label>
+            <label class="field span-2">
+              <span>Notes</span>
+              <input id="notesInput" />
+            </label>
+            <div class="form-actions span-2">
+              <button type="submit" class="button">Save delivery</button>
+              <button id="deleteDeliveryBtn" type="button" class="button danger">Delete</button>
+            </div>
+          </form>
+        </section>
+
+        <section class="panel editor-panel">
+          <div class="panel-header">
+            <div>
+              <h2>Vessels</h2>
+              <p>Capacity and active status</p>
+            </div>
+          </div>
+          <form id="vesselForm" class="form-grid vessel-form">
+            <label class="field span-2">
+              <span>Vessel</span>
+              <input id="vesselNameInput" required />
+            </label>
+            <label class="field">
+              <span>Capacity / trip</span>
+              <input id="vesselCapacityInput" type="number" min="0" step="1" required />
+            </label>
+            <label class="field">
+              <span>Home terminal</span>
+              <input id="vesselTerminalInput" list="terminalList" />
+            </label>
+            <label class="checkline span-2">
+              <input id="vesselActiveInput" type="checkbox" checked />
+              <span>Active vessel</span>
+            </label>
+            <div class="form-actions span-2">
+              <button type="submit" class="button secondary">Save vessel</button>
+              <button id="newVesselBtn" type="button" class="button ghost">New</button>
+            </div>
+          </form>
+          <div id="vesselTable" class="table-scroll compact-scroll"></div>
+        </section>
+      </aside>
+    </main>
+
+    <datalist id="vesselList"></datalist>
+    <datalist id="terminalList"></datalist>
+    <datalist id="atollList"></datalist>
+    <datalist id="operatingGroupList"></datalist>
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </body>
+</html>
